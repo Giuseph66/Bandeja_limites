@@ -1,0 +1,17 @@
+{
+  "name": "bandeja-limite",
+  "private": true,
+  "type": "module",
+  "main": "src/tray.mjs",
+  "scripts": {
+    "api": "node api.mjs",
+    "tray": "env -u ELECTRON_RUN_AS_NODE electron .",
+    "usage": "node bin/bandeja-limite.mjs usage",
+    "accounts": "node bin/bandeja-limite.mjs accounts",
+    "test": "node test/accounts.test.mjs",
+    "start": "env -u ELECTRON_RUN_AS_NODE electron ."
+  },
+  "devDependencies": {
+    "electron": "40.10.2"
+  }
+}

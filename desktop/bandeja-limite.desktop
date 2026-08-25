@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Bandeja Limite
+Comment=Limites de uso do Codex e Claude
+Exec=/home/jesus/Neurelix/bandeja_limite/bin/bandeja-limite-desktop.sh
+Icon=/home/jesus/Neurelix/bandeja_limite/assets/tray.svg
+Terminal=false
+Categories=Utility;Monitor;
+StartupNotify=false

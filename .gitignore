@@ -1,0 +1,15 @@
+# Dependencies installed locally
+node_modules/
+
+# Generated output
+dist/
+build/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Logs and OS metadata
+*.log
+.DS_Store

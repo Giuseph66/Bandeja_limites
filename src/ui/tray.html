@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+    <title>Bandeja Limite</title>
+    <link rel="stylesheet" href="./tray.css" />
+  </head>
+  <body>
+    <main class="panel">
+      <header class="topbar">
+        <div class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </div>
+        <div class="brand-copy">
+          <p class="eyebrow">OBSERVATÓRIO DE USO</p>
+          <h1>Bandeja Limite</h1>
+        </div>
+        <button class="icon-button close-button" data-action="hide" aria-label="Fechar painel">×</button>
+      </header>
+
+      <section class="status-strip" aria-live="polite">
+        <span class="pulse-dot"></span>
+        <span id="status-text">Sincronizando limites…</span>
+        <span id="updated-at" class="status-time">agora</span>
+      </section>
+
+      <p id="notice" class="notice" role="status" hidden></p>
+
+      <section id="providers" class="providers" aria-live="polite">
+        <div class="skeleton-card"><span></span><span></span><span></span></div>
+        <div class="skeleton-card"><span></span><span></span><span></span></div>
+      </section>
+
+      <footer class="actions">
+        <button class="action-button action-button--primary" data-action="refresh">
+          <span class="action-icon refresh-icon">↻</span>
+          <span>Atualizar</span>
+        </button>
+        <button class="action-button" data-action="api">
+          <span class="action-icon">⌁</span>
+          <span>Ver API</span>
+        </button>
+        <button class="action-button action-button--danger" data-action="quit">
+          <span class="action-icon">⏻</span>
+          <span>Sair</span>
+        </button>
+      </footer>
+    </main>
+    <script type="module" src="./tray-renderer.mjs"></script>
+  </body>
+</html>
