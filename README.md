@@ -10,7 +10,8 @@ npm run tray
 ```
 
 A bandeja inicia a API automaticamente, atualiza Codex e Claude a cada minuto e
-mostra uso, restante e horário de reset. No GNOME, o painel precisa ter suporte
+mostra quanto resta de cada limite e quando cada um renova. Contas podem ser
+renomeadas no próprio painel, e ele sugere outra quando a ativa está no fim. No GNOME, o painel precisa ter suporte
 a AppIndicator habilitado.
 
 ## Executar
@@ -46,6 +47,19 @@ CLI, extensão do VS Code e app desktop leem a **mesma** credencial:
 Por isso a bandeja troca esse arquivo em vez de criar um `CLAUDE_CONFIG_DIR` por
 pasta ou um perfil de VS Code por conta: uma troca vale para tudo, e nenhuma
 conta precisa deslogar.
+
+**Reinicie as sessões abertas depois de trocar.** Uma sessão do Claude Code
+iniciada antes da troca continua com o token da conta anterior na memória. Como
+o refresh token só vale uma vez por renovação, essa sessão e a bandeja acabam
+renovando o mesmo token, e a segunda recebe `invalid_grant` — é isso que fazia
+contas pedirem login de novo. A bandeja agora:
+
+- renova uma conta por vez, com trava entre processos;
+- não renova a conta que está viva no `~/.claude` (quem renova é o Claude Code);
+- pergunta ao servidor (`/api/oauth/profile`) de quem é um token desconhecido,
+  em vez de confiar no `.claude.json`, que uma sessão antiga pode regravar;
+- avisa quando uma sessão antiga voltou o Claude Code para outra conta, mostra
+  **Entrar** na conta cujo acesso expirou e **Restaurar** quando o login some.
 
 ### Token e identidade são arquivos diferentes
 

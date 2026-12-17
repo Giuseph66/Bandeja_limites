@@ -38,7 +38,10 @@ export async function refreshCredentials(oauth) {
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    throw new Error(`Falha ao renovar token (HTTP ${response.status}) ${detail.slice(0, 200)}`.trim());
+    const error = new Error(`Falha ao renovar token (HTTP ${response.status}) ${detail.slice(0, 200)}`.trim());
+    // Refresh token recusado não volta sozinho: só um login novo resolve.
+    error.needsLogin = [400, 401].includes(response.status) && /invalid_grant|invalid_token|revoked/i.test(detail);
+    throw error;
   }
 
   const payload = await response.json();
@@ -53,4 +56,21 @@ export async function refreshCredentials(oauth) {
     ...(payload.scope && { scopes: String(payload.scope).split(" ").filter(Boolean) }),
     ...(payload.subscription_type && { subscriptionType: payload.subscription_type }),
   };
+}
+
+const PROFILE_URL = process.env.BANDEJA_LIMITE_PROFILE_URL || "https://api.anthropic.com/api/oauth/profile";
+
+/**
+ * Pergunta ao servidor de quem é um access token. É a única fonte que não
+ * depende de arquivo local — o `.claude.json` pode ter sido regravado por uma
+ * sessão antiga do Claude Code.
+ */
+export async function fetchProfile(accessToken) {
+  const response = await fetch(PROFILE_URL, {
+    headers: { Authorization: `Bearer ${accessToken}`, "anthropic-beta": "oauth-2025-04-20" },
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) throw new Error(`Perfil indisponível (HTTP ${response.status}).`);
+  const profile = await response.json();
+  return { accountUuid: profile?.account?.uuid || null, email: profile?.account?.email || null };
 }

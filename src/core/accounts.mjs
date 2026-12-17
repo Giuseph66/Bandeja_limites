@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { runCommand } from "./command.mjs";
-import { refreshCredentials, isExpired } from "./oauth.mjs";
+import { fetchProfile, refreshCredentials, isExpired } from "./oauth.mjs";
 import {
   ACCOUNTS_DIR,
   INDEX_PATH,
@@ -150,6 +150,7 @@ function describeAccount(account, { active = false } = {}) {
     addedAt: account.addedAt || null,
     lastUsedAt: account.lastUsedAt || null,
     lastSyncedAt: account.lastSyncedAt || null,
+    needsLogin: Boolean(account.needsLogin),
     active,
   };
 }
@@ -158,6 +159,7 @@ export async function listAccounts() {
   const index = await loadIndex();
   return {
     activeId: index.activeId,
+    takeover: index.takeover || null,
     accounts: index.accounts.map((account) => describeAccount(account, { active: account.id === index.activeId })),
   };
 }
@@ -243,84 +245,146 @@ export async function captureLiveAccount({ label = null } = {}) {
  * access token no lugar e pode rotacionar o refresh token. Sem esse espelho,
  * a cópia guardada envelhece e a conta exigiria login de novo.
  */
+async function findByUuid(index, accountUuid) {
+  if (!accountUuid) return null;
+  for (const account of index.accounts) {
+    const stored = await readAccountIdentity(account.id);
+    if (stored?.oauthAccount?.accountUuid === accountUuid) return account;
+  }
+  return null;
+}
+
 export async function syncActiveAccount({ status = null } = {}) {
+  // Token que o cofre não conhece foi renovado pelo Claude Code — ou por uma
+  // sessão antiga ainda presa à conta anterior. Só o servidor diz de quem é.
+  // A consulta vai à rede, por isso fica fora da trava do cofre.
+  const snapshot = await readLiveCredentials();
+  const known = (await loadIndex()).accounts.some((account) => account.fingerprint === fingerprint(snapshot));
+  const profile = isUsableCredentials(snapshot) && !known
+    ? await fetchProfile(snapshot.claudeAiOauth.accessToken).catch(() => null)
+    : null;
+
   return withLock(async () => {
     const index = await loadIndex();
     if (index.accounts.length === 0) return { synced: false, reason: "Cofre vazio." };
 
     const credentials = await readLiveCredentials();
-    if (!isUsableCredentials(credentials)) return { synced: false, reason: "Sem credencial ativa legível." };
+    if (!isUsableCredentials(credentials)) return { synced: false, reason: "Sem credencial ativa legível.", liveMissing: true };
 
-    // Ordem de atribuição, da mais forte para a mais fraca. Errar aqui grava o
-    // token de uma conta no cofre de outra, então o accountUuid vem primeiro:
-    // é estável, local, e não depende de subprocesso.
     const liveIdentity = await readLiveIdentity();
     const liveAccountUuid = liveIdentity?.oauthAccount?.accountUuid || null;
-    let owner = null;
-
-    if (liveAccountUuid) {
-      for (const account of index.accounts) {
-        const stored = await readAccountIdentity(account.id);
-        if (stored?.oauthAccount?.accountUuid === liveAccountUuid) {
-          owner = account;
-          break;
-        }
-      }
-    }
-
     const liveFingerprint = fingerprint(credentials);
-    if (!owner) owner = index.accounts.find((account) => account.fingerprint === liveFingerprint);
+    const verified = fingerprint(snapshot) === liveFingerprint ? profile : null;
 
-    if (!owner) {
-      const identity = status ?? (await identifyConfigDir());
-      if (identity?.email) {
-        owner = index.accounts.find((account) => account.email === identity.email);
-      }
-      if (!owner && index.activeId && !identity?.email && !liveAccountUuid) {
-        // Sem nenhuma identidade legível, só resta confiar no activeId.
-        owner = index.accounts.find((account) => account.id === index.activeId);
+    // 1. Refresh token idêntico: prova exata. 2. Perfil do servidor. 3. Só sem
+    // rede, a identidade local — que uma sessão aberta pode ter regravado.
+    let owner = index.accounts.find((account) => account.fingerprint === liveFingerprint);
+    if (!owner && verified) {
+      owner = (await findByUuid(index, verified.accountUuid))
+        || index.accounts.find((account) => verified.email && account.email === verified.email);
+    }
+    if (!owner && !verified) {
+      owner = await findByUuid(index, liveAccountUuid);
+      if (!owner) {
+        const identity = status ?? (await identifyConfigDir());
+        if (identity?.email) owner = index.accounts.find((account) => account.email === identity.email);
+        if (!owner && index.activeId && !identity?.email && !liveAccountUuid) {
+          owner = index.accounts.find((account) => account.id === index.activeId);
+        }
       }
     }
 
     if (!owner) return { synced: false, reason: "Credencial ativa não pertence a nenhuma conta do cofre.", unknownActive: true };
 
+    const ownerUuid = (await readAccountIdentity(owner.id))?.oauthAccount?.accountUuid || verified?.accountUuid || null;
+    const identityMatches = !ownerUuid || !liveAccountUuid || ownerUuid === liveAccountUuid;
+    if (!identityMatches && !verified && owner.fingerprint === liveFingerprint) {
+      return { synced: false, reason: "Token e identidade ativos são de contas diferentes.", conflict: true };
+    }
+
+    // O Claude Code passou a usar outra conta sem a bandeja trocar.
+    if (verified && index.activeId && index.activeId !== owner.id) {
+      index.takeover = { from: index.activeId, to: owner.id, at: new Date().toISOString() };
+    }
+
     owner.fingerprint = liveFingerprint;
     owner.lastSyncedAt = new Date().toISOString();
-    if (status?.subscriptionType) owner.plan = status.subscriptionType;
+    owner.needsLogin = false;
+    if (status?.subscriptionType && identityMatches) owner.plan = status.subscriptionType;
     index.activeId = owner.id;
 
     await writeAccountCredentials(owner.id, credentials);
-    await writeAccountIdentity(owner.id, await readLiveIdentity());
+    // Identidade de outra conta nunca entra no cofre deste dono.
+    if (identityMatches) await writeAccountIdentity(owner.id, liveIdentity);
     await saveIndex(index);
-    return { synced: true, activeId: owner.id };
+    return { synced: true, activeId: owner.id, ...(!identityMatches && { conflict: true }) };
   });
 }
 
+export async function dismissTakeover() {
+  return withLock(async () => {
+    const index = await loadIndex();
+    delete index.takeover;
+    await saveIndex(index);
+    return { dismissed: true };
+  });
+}
+
+const refreshing = new Map();
+
 /**
- * Garante um access token utilizável para uma conta parada no cofre, renovando
- * e persistindo antes de devolver. Nunca usado na conta ativa — lá quem renova
- * é o próprio Claude Code.
+ * Garante um access token utilizável para uma conta parada no cofre. Uma
+ * renovação por conta por vez, também entre processos: o provedor rotaciona o
+ * refresh token, e duas renovações com o mesmo token derrubam a conta.
  */
-export async function ensureFreshCredentials(id) {
+export function ensureFreshCredentials(id) {
+  if (!refreshing.has(id)) {
+    refreshing.set(id, renewStored(id).finally(() => refreshing.delete(id)));
+  }
+  return refreshing.get(id);
+}
+
+async function renewStored(id) {
   const credentials = await readAccountCredentials(id);
   if (!isUsableCredentials(credentials)) throw new Error("Conta sem credencial salva.");
   if (!isExpired(credentials.claudeAiOauth)) return credentials;
 
-  const oauth = await refreshCredentials(credentials.claudeAiOauth);
-  const updated = { ...credentials, claudeAiOauth: oauth };
+  // Se é a mesma cadeia que está no ~/.claude, quem renova é o Claude Code.
+  // Renovar aqui também invalidaria o token que ele tem em memória.
+  const live = await readLiveCredentials();
+  if (fingerprint(live) === fingerprint(credentials)) {
+    if (!isExpired(live.claudeAiOauth)) return live;
+    throw new Error("Conta em uso pelo Claude Code: aguardando ele renovar o token.");
+  }
 
-  await withLock(async () => {
-    await writeAccountCredentials(id, updated);
+  return withLock(async () => {
+    // Outro processo pode ter renovado enquanto esperávamos a trava.
+    const current = await readAccountCredentials(id);
+    if (!isExpired(current.claudeAiOauth)) return current;
+
     const index = await loadIndex();
     const account = index.accounts.find((item) => item.id === id);
+    let oauth;
+    try {
+      oauth = await refreshCredentials(current.claudeAiOauth);
+    } catch (error) {
+      if (error.needsLogin && account) {
+        account.needsLogin = true;
+        await saveIndex(index);
+      }
+      throw error;
+    }
+
+    const updated = { ...current, claudeAiOauth: oauth };
+    await writeAccountCredentials(id, updated);
     if (account) {
       account.fingerprint = fingerprint(updated);
       account.lastRefreshedAt = new Date().toISOString();
+      account.needsLogin = false;
       await saveIndex(index);
     }
+    return updated;
   });
-
-  return updated;
 }
 
 /**
@@ -348,7 +412,8 @@ export async function switchAccount(id, { force = false } = {}) {
     const index = await loadIndex();
     const account = index.accounts.find((item) => item.id === id);
     if (!account) throw new Error(`Conta "${id}" não existe.`);
-    if (index.activeId === id && !force) {
+    // Em conflito, clicar na conta já ativa regrava os dois arquivos.
+    if (index.activeId === id && !force && !preSync.conflict) {
       return { switched: false, alreadyActive: true, account: describeAccount(account, { active: true }) };
     }
 
@@ -391,6 +456,7 @@ export async function switchAccount(id, { force = false } = {}) {
     account.lastUsedAt = new Date().toISOString();
     account.fingerprint = fingerprint(target);
     index.activeId = id;
+    delete index.takeover;
     await saveIndex(index);
 
     return { switched: true, identitySwapped: identityApplied, account: describeAccount(account, { active: true }) };
@@ -463,6 +529,7 @@ export async function loginNewAccount({ label = null, stdio = "inherit" } = {}) 
         duplicate.fingerprint = fingerprint(credentials);
         duplicate.lastSyncedAt = new Date().toISOString();
         duplicate.plan = status.subscriptionType || duplicate.plan;
+        duplicate.needsLogin = false;
         await writeAccountCredentials(duplicate.id, credentials);
         await writeAccountIdentity(duplicate.id, identity);
         await saveIndex(index);

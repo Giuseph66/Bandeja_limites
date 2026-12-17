@@ -159,11 +159,22 @@ export async function backupCredentials(credentials, tag) {
   return path;
 }
 
+// Teto por tipo: várias trocas não podem expulsar o backup de uma conta removida.
+const backupKind = (name) => /^credentials-(removida|identidade)-/.exec(name)?.[1] || "troca";
+// O carimbo ISO fecha o nome; ordenar o nome inteiro ordenaria pela conta.
+const backupStamp = (name) => name.slice(-"0000-00-00T00-00-00-000Z.json".length);
+
 async function pruneBackups() {
   const entries = await readdir(BACKUPS_DIR).catch(() => []);
-  const backups = entries.filter((name) => name.startsWith("credentials-")).sort();
-  for (const name of backups.slice(0, Math.max(0, backups.length - MAX_BACKUPS))) {
-    await unlink(join(BACKUPS_DIR, name)).catch(() => {});
+  const newestFirst = entries
+    .filter((name) => name.startsWith("credentials-"))
+    .sort((a, b) => backupStamp(b).localeCompare(backupStamp(a)));
+
+  const kept = {};
+  for (const name of newestFirst) {
+    const kind = backupKind(name);
+    kept[kind] = (kept[kind] || 0) + 1;
+    if (kept[kind] > MAX_BACKUPS) await unlink(join(BACKUPS_DIR, name)).catch(() => {});
   }
 }
 

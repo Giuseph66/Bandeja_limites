@@ -9,10 +9,12 @@ contextBridge.exposeInMainWorld("bandeja", {
   refresh: () => ipcRenderer.invoke("usage:refresh"),
   openApi: () => ipcRenderer.invoke("api:open"),
   hide: () => ipcRenderer.send("popover:hide"),
+  resize: (height) => ipcRenderer.send("popover:resize", height),
   quit: () => ipcRenderer.send("app:quit"),
   accounts: {
     list: () => ipcRenderer.invoke("accounts:list"),
-    switch: (id) => ipcRenderer.invoke("accounts:switch", id),
+    switch: (id, options) => ipcRenderer.invoke("accounts:switch", id, options),
+    dismissTakeover: () => ipcRenderer.invoke("accounts:dismiss-takeover"),
     add: () => ipcRenderer.invoke("accounts:add"),
     remove: (id) => ipcRenderer.invoke("accounts:remove", id),
     rename: (id, label) => ipcRenderer.invoke("accounts:rename", id, label),

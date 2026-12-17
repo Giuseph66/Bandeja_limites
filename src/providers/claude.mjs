@@ -5,7 +5,7 @@ import {
   ensureFreshCredentials,
   identifyConfigDir,
   listAccounts,
-  readLiveCredentials,
+  readAccountCredentials,
   syncActiveAccount,
 } from "../core/accounts.mjs";
 
@@ -148,8 +148,11 @@ async function fetchQuotaFor(accountId, resolveToken) {
   return state.request;
 }
 
-async function activeAccessToken() {
-  const credentials = await readLiveCredentials();
+// Lê sempre a cópia do cofre pelo id, nunca a credencial viva: uma troca de
+// conta no meio da consulta gravaria o uso de uma conta no cache da outra.
+// Sem renovar — na conta ativa quem renova é o próprio Claude Code.
+async function activeAccessToken(accountId) {
+  const credentials = await readAccountCredentials(accountId);
   return credentials?.claudeAiOauth?.accessToken || null;
 }
 
@@ -181,14 +184,14 @@ export async function fetchClaude() {
   const installed = commandInstalled(versionResult);
   const authenticated = Boolean(status?.loggedIn);
 
-  await reconcileVault(status);
-  const { activeId, accounts } = await listAccounts();
+  const vaultSync = await reconcileVault(status);
+  const { activeId, takeover, accounts } = await listAccounts();
 
   const results = [];
   for (const [position, account] of accounts.entries()) {
     if (position > 0) await new Promise((resolve) => setTimeout(resolve, STAGGER_MS));
     const quota = await fetchQuotaFor(account.id, () =>
-      account.active ? activeAccessToken() : storedAccessToken(account.id)
+      account.active ? activeAccessToken(account.id) : storedAccessToken(account.id)
     );
     results.push({ ...account, quota });
   }
@@ -204,6 +207,10 @@ export async function fetchClaude() {
     email: status?.email || null,
     orgName: status?.orgName || null,
     activeAccountId: activeId,
+    identityConflict: Boolean(vaultSync.conflict),
+    // Login sumiu do ~/.claude, mas o cofre ainda tem a conta: dá para restaurar.
+    liveMissing: Boolean(vaultSync.liveMissing && activeId),
+    takeover,
     accounts: results,
     // Espelha a conta ativa para o indicador de painel e a API antiga.
     plan: active?.plan || (authenticated ? status.subscriptionType || null : null),

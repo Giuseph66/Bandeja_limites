@@ -3,49 +3,36 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'" />
     <title>Bandeja Limite</title>
     <link rel="stylesheet" href="./tray.css" />
   </head>
   <body>
     <main class="panel">
       <header class="topbar">
-        <div class="brand-mark" aria-hidden="true">
-          <span></span><span></span><span></span>
-        </div>
-        <div class="brand-copy">
-          <p class="eyebrow">OBSERVATÓRIO DE USO</p>
+        <div class="brand">
           <h1>Bandeja Limite</h1>
+          <p id="subtitle">Sincronizando limites…</p>
         </div>
-        <button class="icon-button close-button" data-action="hide" aria-label="Fechar painel">×</button>
+        <button class="icon-button" data-action="refresh" aria-label="Atualizar agora" title="Atualizar agora">
+          <svg class="icon refresh-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3" /></svg>
+        </button>
+        <button class="icon-button" data-action="hide" aria-label="Fechar painel" title="Fechar (Esc)">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" /></svg>
+        </button>
       </header>
 
-      <section class="status-strip" aria-live="polite">
-        <span class="pulse-dot"></span>
-        <span id="status-text">Sincronizando limites…</span>
-        <span id="updated-at" class="status-time">agora</span>
+      <div id="alerts" class="alerts" aria-live="polite"></div>
+
+      <section id="providers" class="providers">
+        <div class="skeleton"><span></span><span></span><span></span></div>
+        <div class="skeleton"><span></span><span></span><span></span></div>
       </section>
 
-      <p id="notice" class="notice" role="status" hidden></p>
-
-      <section id="providers" class="providers" aria-live="polite">
-        <div class="skeleton-card"><span></span><span></span><span></span></div>
-        <div class="skeleton-card"><span></span><span></span><span></span></div>
-      </section>
-
-      <footer class="actions">
-        <button class="action-button action-button--primary" data-action="refresh">
-          <span class="action-icon refresh-icon">↻</span>
-          <span>Atualizar</span>
-        </button>
-        <button class="action-button" data-action="api">
-          <span class="action-icon">⌁</span>
-          <span>Ver API</span>
-        </button>
-        <button class="action-button action-button--danger" data-action="quit">
-          <span class="action-icon">⏻</span>
-          <span>Sair</span>
-        </button>
+      <footer class="footer">
+        <span class="status"><span class="status-dot" aria-hidden="true"></span><span id="status-text">Iniciando…</span></span>
+        <button class="text-button" data-action="api">Ver API</button>
+        <button class="text-button text-button--danger" data-action="quit">Sair</button>
       </footer>
     </main>
     <script type="module" src="./tray-renderer.mjs"></script>

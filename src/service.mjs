@@ -9,6 +9,10 @@ export class UsageService {
   }
 
   async get({ providerId = null, force = false } = {}) {
+    // Um refresh forçado (ex.: após trocar de conta) não pode reaproveitar uma
+    // consulta que começou antes dele.
+    while (force && this.refreshPromise) await this.refreshPromise.catch(() => {});
+
     const now = Date.now();
     if (!force && !providerId && this.cached && this.cached.expiresAt > now) return this.cached.value;
     if (this.refreshPromise) return this.refreshPromise;
@@ -37,11 +41,13 @@ export class UsageService {
     }
 
     const lastGood = this.lastGoodByProvider.get(provider.provider);
-    if (!lastGood) return provider;
+    // Dado antigo de outra conta ativa é pior do que nenhum.
+    if (!lastGood || lastGood.provider.activeAccountId !== provider.activeAccountId) return provider;
 
     const lastError = provider.quota?.reason || provider.error || "Falha temporária ao atualizar.";
     return {
       ...lastGood.provider,
+      accounts: provider.accounts,
       stale: true,
       lastSuccessfulAt: lastGood.checkedAt,
       quota: {

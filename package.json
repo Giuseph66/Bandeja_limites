@@ -8,7 +8,7 @@
     "tray": "env -u ELECTRON_RUN_AS_NODE electron .",
     "usage": "node bin/bandeja-limite.mjs usage",
     "accounts": "node bin/bandeja-limite.mjs accounts",
-    "test": "node test/accounts.test.mjs",
+    "test": "node test/accounts.test.mjs && node test/quota-race.test.mjs && node test/limits.test.mjs && node test/relogin.test.mjs",
     "start": "env -u ELECTRON_RUN_AS_NODE electron ."
   },
   "devDependencies": {

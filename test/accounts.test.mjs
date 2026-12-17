@@ -10,6 +10,9 @@ await mkdir(configDir, { recursive: true });
 process.env.CLAUDE_CONFIG_DIR = configDir;
 process.env.XDG_DATA_HOME = join(sandbox, "data");
 
+// Sem rede: o perfil fica indisponível e a atribuição usa só dados locais.
+globalThis.fetch = async () => { throw new Error("rede desligada no teste"); };
+
 const accounts = await import(new URL("../src/core/accounts.mjs", import.meta.url).href);
 const vault = await import(new URL("../src/core/vault.mjs", import.meta.url).href);
 
@@ -87,6 +90,17 @@ check("cache de uso acompanha o token", configAfter.cachedUsageUtilization.accou
 check("estado compartilhado preservado",
   configAfter.projects?.["/home/jesus"]?.allowedTools?.[0] === "Read" && configAfter.mcpServers?.local?.command === "x");
 check("mapa indexado por uuid preservado", configAfter.passesEligibilityCache?.["org-a"] === true);
+
+// Sessão aberta do Claude Code regrava a identidade antiga por cima: o token
+// vivo (B) não pode ir parar no cofre de A.
+await writeFile(configPath, JSON.stringify({ ...sharedConfig, ...fakeIdentity("a") }), { mode: 0o600 });
+const conflicted = await accounts.syncActiveAccount();
+check("conflito token/identidade não sincroniza", conflicted.conflict === true);
+check("cofre de A intacto no conflito",
+  (await accounts.readAccountCredentials("pessoal")).claudeAiOauth.accessToken === "access-a");
+await accounts.switchAccount("empresa");
+check("clicar na ativa conserta a identidade",
+  JSON.parse(await readFile(configPath, "utf8")).oauthAccount.emailAddress === "b@exemplo.com");
 const liveMode = (await (await import("node:fs/promises")).stat(livePath)).mode & 0o777;
 check("permissão 0600 na credencial viva", liveMode === 0o600, `0${liveMode.toString(8)}`);
 
@@ -120,6 +134,18 @@ check("remove conta inativa", (await accounts.loadIndex()).accounts.length === 1
 
 const backups = await readdir(join(process.env.XDG_DATA_HOME, "bandeja-limite", "backups"));
 check("backups gravados a cada escrita", backups.length >= 3, `${backups.length} arquivos`);
+
+// Poda: os mais novos ficam, mesmo com nome que ordena antes; removida tem cota própria.
+const stampOf = (year, n) => `${year}-01-01T00-00-${String(n).padStart(2, "0")}-000Z`;
+await vault.writeJsonAtomic(join(vault.BACKUPS_DIR, `credentials-removida-zz-${stampOf(2020, 0)}.json`), {});
+for (let n = 0; n < 12; n += 1) {
+  await vault.writeJsonAtomic(join(vault.BACKUPS_DIR, `credentials-zz-${stampOf(2020, n)}.json`), {});
+}
+await vault.backupCredentials(fakeCredentials("a"), "aa");
+const remaining = await readdir(vault.BACKUPS_DIR);
+check("poda mantém o backup recém-gravado", remaining.some((name) => name.startsWith("credentials-aa-")));
+check("poda apaga o mais antigo", !remaining.includes(`credentials-zz-${stampOf(2020, 0)}.json`));
+check("poda preserva conta removida", remaining.includes(`credentials-removida-zz-${stampOf(2020, 0)}.json`));
 
 let missing = false;
 await accounts.switchAccount("inexistente").catch(() => { missing = true; });

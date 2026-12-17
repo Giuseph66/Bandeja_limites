@@ -3,8 +3,9 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { UsageService } from "./service.mjs";
 import { startServer } from "./server.mjs";
-import { captureLiveAccount, listAccounts, removeAccount, renameAccount, switchAccount } from "./core/accounts.mjs";
+import { captureLiveAccount, dismissTakeover, listAccounts, removeAccount, renameAccount, switchAccount } from "./core/accounts.mjs";
 import { openInTerminal, quoteArg } from "./core/terminal.mjs";
+import { tightestWindow } from "./ui/limits.mjs";
 
 const { app, BrowserWindow, ipcMain, screen, shell } = electron;
 
@@ -28,6 +29,9 @@ let apiServer;
 let refreshTimer;
 let snapshot;
 let refreshing = false;
+let pendingRefreshes = 0;
+let lastAnchor = null;
+const MIN_HEIGHT = 260;
 let quitting = false;
 let apiMessage = `API ativa em ${HOST}:${PORT}`;
 
@@ -96,16 +100,39 @@ function registerIpc() {
   ipcMain.handle("usage:refresh", async () => refreshUsage(true));
   ipcMain.handle("api:open", async () => shell.openExternal(`http://${HOST}:${PORT}/api/status`));
   ipcMain.on("popover:hide", () => popover?.hide());
+  // O painel cresce com o conteúdo, até caber na tela.
+  ipcMain.on("popover:resize", (_event, height) => {
+    if (!popover || !Number.isFinite(height)) return;
+    const workArea = screen.getDisplayNearestPoint(lastAnchor || screen.getCursorScreenPoint()).workArea;
+    const target = Math.round(Math.max(MIN_HEIGHT, Math.min(height, workArea.height - 24)));
+    const [width, current] = popover.getSize();
+    if (target === current) return;
+    popover.setSize(width, target, false);
+    if (popover.isVisible()) positionPopover(lastAnchor);
+  });
   ipcMain.on("app:quit", () => app.quit());
 
   ipcMain.handle("accounts:list", async () => listAccounts());
-  ipcMain.handle("accounts:switch", async (_event, id) => guarded(async () => {
-    const result = await switchAccount(String(id));
+  ipcMain.handle("accounts:switch", async (_event, id, options = {}) => guarded(async () => {
+    const result = await switchAccount(String(id), { force: options?.force === true });
     await refreshUsage(true);
     return result;
   }));
-  ipcMain.handle("accounts:rename", async (_event, id, label) =>
-    guarded(() => renameAccount(String(id), String(label))));
+  ipcMain.handle("accounts:rename", async (_event, id, label) => guarded(async () => {
+    const account = await renameAccount(String(id), String(label));
+    // Reflete o nome já, sem gastar uma consulta de limite só por isso.
+    for (const provider of snapshot?.providers || []) {
+      const cached = provider.accounts?.find((item) => item.id === account.id);
+      if (cached) cached.label = account.label;
+    }
+    updateSurfaces();
+    return account;
+  }));
+  ipcMain.handle("accounts:dismiss-takeover", async () => guarded(async () => {
+    const result = await dismissTakeover();
+    await refreshUsage(true);
+    return result;
+  }));
   ipcMain.handle("accounts:remove", async (_event, id) => guarded(async () => {
     const result = await removeAccount(String(id));
     await refreshUsage(true);
@@ -144,7 +171,8 @@ function startLocalApi() {
 }
 
 async function refreshUsage(force) {
-  if (refreshing) return snapshot;
+  if (refreshing && !force) return snapshot;
+  pendingRefreshes += 1;
   refreshing = true;
   updateSurfaces();
 
@@ -153,7 +181,8 @@ async function refreshUsage(force) {
   } catch (error) {
     snapshot = { ok: false, checkedAt: new Date().toISOString(), providers: [], error: error.message };
   } finally {
-    refreshing = false;
+    pendingRefreshes -= 1;
+    refreshing = pendingRefreshes > 0;
     updateSurfaces();
   }
   return snapshot;
@@ -168,9 +197,9 @@ function showPopover() {
   if (!snapshot) void refreshUsage(false);
 }
 
-function positionPopover() {
+function positionPopover(anchor = screen.getCursorScreenPoint()) {
+  lastAnchor = anchor;
   const windowBounds = popover.getBounds();
-  const anchor = screen.getCursorScreenPoint();
   const workArea = screen.getDisplayNearestPoint(anchor).workArea;
 
   let x = Math.round(anchor.x - windowBounds.width / 2);
@@ -233,14 +262,14 @@ function sendPanelState() {
   const codex = provider("codex");
   const claude = provider("claude");
   panelIndicator.stdin.write(`${JSON.stringify({
-    codex: formatPercent(codex?.quota?.remainingPercent),
-    claude: formatPercent(claude?.quota?.remainingPercent),
+    codex: formatPercent(tightestWindow(codex?.quota)?.remainingPercent),
+    claude: formatPercent(tightestWindow(claude?.quota)?.remainingPercent),
     stale: Boolean(snapshot?.stale || codex?.stale || claude?.stale),
     accounts: (claude?.accounts || []).map((account) => ({
       id: account.id,
       label: account.label,
       active: Boolean(account.active),
-      percent: formatPercent(account.quota?.remainingPercent),
+      percent: formatPercent(tightestWindow(account.quota)?.remainingPercent),
     })),
   })}\n`);
 }
