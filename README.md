@@ -9,6 +9,11 @@ npm install
 npm run tray
 ```
 
+O painel é uma gota que escorre da barra superior, no centro do monitor
+principal, com cada limite mostrado como um tanque de líquido. Em sessões
+Wayland o app roda via XWayland (`--ozone-platform=x11`, já nos scripts `tray` e
+`start`), porque o Wayland puro não deixa a janela escolher a própria posição.
+
 A bandeja inicia a API automaticamente, atualiza Codex e Claude a cada minuto e
 mostra quanto resta de cada limite e quando cada um renova. Contas podem ser
 renomeadas no próprio painel, e ele sugere outra quando a ativa está no fim. No GNOME, o painel precisa ter suporte

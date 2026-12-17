@@ -9,7 +9,8 @@ contextBridge.exposeInMainWorld("bandeja", {
   refresh: () => ipcRenderer.invoke("usage:refresh"),
   openApi: () => ipcRenderer.invoke("api:open"),
   hide: () => ipcRenderer.send("popover:hide"),
-  resize: (height) => ipcRenderer.send("popover:resize", height),
+  resize: (height, width) => ipcRenderer.send("popover:resize", height, width),
+  onMotion: (callback) => ipcRenderer.on("popover:motion", (_event, direction) => callback(direction)),
   quit: () => ipcRenderer.send("app:quit"),
   accounts: {
     list: () => ipcRenderer.invoke("accounts:list"),

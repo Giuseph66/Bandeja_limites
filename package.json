@@ -5,11 +5,11 @@
   "main": "src/tray.mjs",
   "scripts": {
     "api": "node api.mjs",
-    "tray": "env -u ELECTRON_RUN_AS_NODE electron .",
+    "tray": "env -u ELECTRON_RUN_AS_NODE electron --ozone-platform=x11 .",
     "usage": "node bin/bandeja-limite.mjs usage",
     "accounts": "node bin/bandeja-limite.mjs accounts",
     "test": "node test/accounts.test.mjs && node test/quota-race.test.mjs && node test/limits.test.mjs && node test/relogin.test.mjs",
-    "start": "env -u ELECTRON_RUN_AS_NODE electron ."
+    "start": "env -u ELECTRON_RUN_AS_NODE electron --ozone-platform=x11 ."
   },
   "devDependencies": {
     "electron": "40.10.2"

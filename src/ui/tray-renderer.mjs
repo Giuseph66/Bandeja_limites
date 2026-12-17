@@ -1,6 +1,6 @@
 import { countdown, levelFor, parseReset, suggestAccount, tightestWindow } from "./limits.mjs";
 
-const panel = document.querySelector(".panel");
+const panel = document.querySelector(".island");
 const providersElement = document.querySelector("#providers");
 const alertsElement = document.querySelector("#alerts");
 const subtitle = document.querySelector("#subtitle");
@@ -41,6 +41,10 @@ document.addEventListener("keydown", (event) => {
   render();
 });
 
+window.bandeja.onMotion?.((direction) => {
+  document.body.classList.toggle("open", direction === "in");
+});
+
 window.bandeja.onState((state) => {
   lastState = state;
   render();
@@ -58,11 +62,21 @@ for (const element of [providersElement, alertsElement]) {
   new MutationObserver(fitWindow).observe(element, { childList: true, subtree: true });
 }
 
-/** Pede ao processo principal a altura que o conteúdo precisa, sem rolagem. */
+const COLUMN = 220;
+
+/** Pede ao processo principal o tamanho que o conteúdo precisa, sem rolagem. */
 function fitWindow() {
   const chrome = panel.offsetHeight - providersElement.clientHeight;
-  const body = parseFloat(getComputedStyle(document.body).paddingTop) * 2;
-  window.bandeja.resize?.(Math.ceil(chrome + providersElement.scrollHeight + body));
+  const below = parseFloat(getComputedStyle(document.body).paddingBottom);
+  const columns = accountsPerRow();
+  const codex = lastState?.snapshot?.providers?.some((provider) => provider.provider === "codex");
+  const width = columns * (COLUMN + 6) + (codex ? COLUMN + 18 : 0) + 72;
+  window.bandeja.resize?.(Math.ceil(chrome + providersElement.scrollHeight + below), width);
+}
+
+/** Até três contas lado a lado; depois disso, nova linha. */
+function accountsPerRow() {
+  return Math.max(1, Math.min(3, claudeProvider()?.accounts?.length || 1));
 }
 
 function showNotice(message, tone = "info") {
@@ -179,7 +193,8 @@ function render({ force = false } = {}) {
   document.body.classList.toggle("is-refreshing", refreshing);
   refreshButton.disabled = refreshing;
   subtitle.textContent = subtitleFor(snapshot, refreshing);
-  statusText.textContent = apiMessage;
+  // O endereço completo fica no title; no topo basta a porta.
+  statusText.textContent = String(apiMessage).replace(/^API ativa em [^:]+:/, "API :");
   statusText.title = apiMessage;
   renderAlerts();
 
@@ -204,8 +219,8 @@ function subtitleFor(snapshot, refreshing) {
   if (!snapshot?.checkedAt) return "Quanto resta de cada limite";
 
   const next = claudeProvider()?.accounts?.find((account) => account.active)?.quota?.metadata?.nextRefreshAt;
-  const wait = next && Date.parse(next) > Date.now() ? ` · próxima às ${formatClock(next)}` : "";
-  const prefix = snapshot.stale ? "Dado antigo, de" : "Quanto resta · lido às";
+  const wait = next && Date.parse(next) > Date.now() ? ` · próxima ${formatClock(next)}` : "";
+  const prefix = snapshot.stale ? "Dado antigo, de" : "Quanto resta ·";
   return `${prefix} ${formatClock(snapshot.checkedAt)}${wait}`;
 }
 
@@ -268,32 +283,35 @@ function providerSection(provider) {
   const accounts = provider.accounts || [];
   let body;
 
-  if (!isClaude) body = `<div class="card">${quotaBody(provider.quota)}</div>`;
+  if (!isClaude) body = codexCard(provider);
   else if (accounts.length) body = accounts.map(accountCard).join("");
   else body = `<p class="empty">Nenhuma conta salva ainda. Adicione uma para alternar entre elas aqui.</p>`;
-
-  const count = isClaude
-    ? `${accounts.length} ${accounts.length === 1 ? "conta" : "contas"}`
-    : provider.plan || "sem plano";
 
   return `
     <section class="provider" data-provider="${escapeHtml(provider.provider)}">
       <div class="section-head">
         <img src="${LOGOS[provider.provider] || ""}" alt="" />
         <h2>${isClaude ? "Claude" : "Codex"}</h2>
-        <span class="count">${escapeHtml(count)}</span>
         ${isClaude
-          ? `<button class="text-button" data-action="add" data-id="" title="Logar outra conta sem mexer na atual">${icon("plus")}Adicionar</button>`
+          ? `<button class="text-button" data-action="add" data-id="" title="Logar outra conta sem mexer na atual">${icon("plus")}Adicionar conta</button>`
           : ""}
       </div>
-      <div class="stack">${body}</div>
+      <div class="stack" style="--per-row: ${isClaude ? accountsPerRow() : 1}">${body}</div>
     </section>`;
 }
 
-function hueFor(value) {
-  let hash = 0;
-  for (const char of String(value)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return hash % 4;
+function codexCard(provider) {
+  const plan = provider.plan ? `Plano ${provider.plan}` : "Sem plano";
+  return `
+    <article class="card">
+      <div class="card-head">
+        <div class="identity">
+          <div class="name"><strong>OpenAI</strong></div>
+          <span class="meta">${escapeHtml(plan)}</span>
+        </div>
+      </div>
+      ${quotaBody(provider.quota)}
+    </article>`;
 }
 
 function accountCard(account) {
@@ -315,12 +333,12 @@ function accountCard(account) {
          <button class="icon-button rename" data-action="rename" data-id="${id}" title="Renomear" aria-label="Renomear ${label}">${icon("pencil")}</button>
        </div>`;
 
-  const side = account.active
-    ? `<span class="pill">Em uso</span>`
-    : `<div class="card-tools">
-         <button class="icon-button" data-action="ask-remove" data-id="${id}" title="Remover do cofre" aria-label="Remover ${label}"${locked}>${icon("trash")}</button>
-         <button class="button" data-action="switch" data-id="${id}"${locked}>${busy ? "Trocando…" : "Usar"}</button>
-       </div>`;
+  const remove = account.active
+    ? ""
+    : `<button class="icon-button remove" data-action="ask-remove" data-id="${id}" title="Remover do cofre" aria-label="Remover ${label}"${locked}>${icon("trash")}</button>`;
+  const action = account.active
+    ? `<span class="in-use">Em uso</span>`
+    : `<button class="button" data-action="switch" data-id="${id}"${locked}>${busy ? "Trocando…" : "Usar esta conta"}</button>`;
 
   let footer = "";
   if (confirmingId === account.id && !account.active) {
@@ -341,20 +359,16 @@ function accountCard(account) {
   return `
     <article class="card${busy ? " is-busy" : ""}"${account.active ? " data-active" : ""}>
       <div class="card-head">
-        <span class="avatar" data-hue="${hueFor(account.id)}" aria-hidden="true">${escapeHtml(initialOf(account.label))}</span>
         <div class="identity">
           ${name}
           <span class="meta" title="${escapeHtml(meta)}">${escapeHtml(meta)}</span>
         </div>
-        ${side}
+        ${remove}
       </div>
       ${account.needsLogin && !(account.quota?.windows || []).length ? "" : quotaBody(account.quota)}
+      ${footer ? "" : `<div class="card-action">${action}</div>`}
       ${footer}
     </article>`;
-}
-
-function initialOf(label) {
-  return [...String(label || "?").trim()][0] || "?";
 }
 
 function quotaBody(quota = {}) {
@@ -384,9 +398,11 @@ function windowTile(window, siblings) {
 
   return `
     <li class="window" data-level="${levelFor(remaining)}" title="${escapeHtml(window.label)}: ${formatPercent(remaining)} restante">
+      <div class="tank">
+        <div class="liquid" style="--remaining: ${fill}"${fill ? "" : " data-empty"} aria-hidden="true"></div>
+        <span class="window-value">${value}</span>
+      </div>
       <span class="window-label">${escapeHtml(label)}</span>
-      <div class="window-value">${value}</div>
-      <div class="meter" aria-hidden="true"><div class="meter-fill" style="--remaining: ${fill}"></div></div>
       <span class="window-reset"${date ? ` data-reset-at="${date.toISOString()}" data-prefix="${prefix}" title="Renova ${formatDateTime(date)}"` : ""}>${reset}</span>
     </li>`;
 }

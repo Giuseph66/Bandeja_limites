@@ -29,8 +29,11 @@ let refreshTimer;
 let snapshot;
 let refreshing = false;
 let pendingRefreshes = 0;
-let lastAnchor = null;
-const MIN_HEIGHT = 260;
+let hideTimer = null;
+const MIN_HEIGHT = 200;
+const MIN_WIDTH = 600;
+/** Duração da animação de recolher, antes de esconder a janela. */
+const CLOSE_MS = 220;
 let quitting = false;
 let apiMessage = `API ativa em ${HOST}:${PORT}`;
 
@@ -59,8 +62,8 @@ async function startTray() {
 
 function createPopover() {
   popover = new BrowserWindow({
-    width: 404,
-    height: 596,
+    width: 760,
+    height: 420,
     show: false,
     frame: false,
     transparent: true,
@@ -85,12 +88,12 @@ function createPopover() {
   popover.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   popover.webContents.on("did-finish-load", sendState);
   popover.on("blur", () => {
-    if (!popover.webContents.isDevToolsOpened()) popover.hide();
+    if (!popover.webContents.isDevToolsOpened()) dismissPopover();
   });
   popover.on("close", (event) => {
     if (!quitting) {
       event.preventDefault();
-      popover.hide();
+      dismissPopover();
     }
   });
 }
@@ -98,16 +101,15 @@ function createPopover() {
 function registerIpc() {
   ipcMain.handle("usage:refresh", async () => refreshUsage(true));
   ipcMain.handle("api:open", async () => shell.openExternal(`http://${HOST}:${PORT}/api/status`));
-  ipcMain.on("popover:hide", () => popover?.hide());
-  // O painel cresce com o conteúdo, até caber na tela.
-  ipcMain.on("popover:resize", (_event, height) => {
-    if (!popover || !Number.isFinite(height)) return;
-    const workArea = screen.getDisplayNearestPoint(lastAnchor || screen.getCursorScreenPoint()).workArea;
-    const target = Math.round(Math.max(MIN_HEIGHT, Math.min(height, workArea.height - 24)));
-    const [width, current] = popover.getSize();
-    if (target === current) return;
-    popover.setSize(width, target, false);
-    if (popover.isVisible()) positionPopover(lastAnchor);
+  ipcMain.on("popover:hide", () => dismissPopover());
+  // A janela acompanha o conteúdo e continua centralizada sob a barra.
+  ipcMain.on("popover:resize", (_event, height, width) => {
+    if (!popover || !Number.isFinite(height) || !Number.isFinite(width)) return;
+    const area = screen.getPrimaryDisplay().workArea;
+    placePopover(
+      Math.round(Math.max(MIN_WIDTH, Math.min(width, area.width - 16))),
+      Math.round(Math.max(MIN_HEIGHT, Math.min(height, area.height - 16))),
+    );
   });
   ipcMain.on("app:quit", () => app.quit());
 
@@ -189,26 +191,36 @@ async function refreshUsage(force) {
 
 function showPopover() {
   if (!popover) return;
-  positionPopover();
+  clearTimeout(hideTimer);
+  hideTimer = null;
+  const [width, height] = popover.getSize();
+  placePopover(width, height);
   sendState();
   popover.show();
   popover.focus();
+  // O gerenciador de janelas pode reposicionar ao mostrar.
+  placePopover(width, height);
+  popover.webContents.send("popover:motion", "in");
   if (!snapshot) void refreshUsage(false);
 }
 
-function positionPopover(anchor = screen.getCursorScreenPoint()) {
-  lastAnchor = anchor;
-  const windowBounds = popover.getBounds();
-  const workArea = screen.getDisplayNearestPoint(anchor).workArea;
+/** Recolhe a gota antes de esconder a janela. */
+function dismissPopover() {
+  if (!popover?.isVisible() || hideTimer) return;
+  popover.webContents.send("popover:motion", "out");
+  hideTimer = setTimeout(() => {
+    hideTimer = null;
+    popover.hide();
+  }, CLOSE_MS);
+}
 
-  let x = Math.round(anchor.x - windowBounds.width / 2);
-  let y = anchor.y > workArea.y + workArea.height / 2
-    ? anchor.y - windowBounds.height - 12
-    : workArea.y + 12;
-
-  x = Math.max(workArea.x + 8, Math.min(x, workArea.x + workArea.width - windowBounds.width - 8));
-  y = Math.max(workArea.y + 8, Math.min(y, workArea.y + workArea.height - windowBounds.height - 8));
-  popover.setPosition(x, y, false);
+/**
+ * Colada na barra superior do monitor principal, no centro. Só funciona sob
+ * X11/XWayland (`--ozone-platform=x11`): no Wayland puro a posição é ignorada.
+ */
+function placePopover(width, height) {
+  const area = screen.getPrimaryDisplay().workArea;
+  popover.setBounds({ x: area.x + Math.round((area.width - width) / 2), y: area.y, width, height });
 }
 
 function updateSurfaces() {
@@ -241,7 +253,10 @@ function startPanelIndicator() {
     const lines = panelOutput.split("\n");
     panelOutput = lines.pop() || "";
     for (const command of lines.map((line) => line.trim())) {
-      if (command === "open") showPopover();
+      if (command === "open") {
+        if (popover?.isVisible() && !hideTimer) dismissPopover();
+        else showPopover();
+      }
       if (command === "refresh") void refreshUsage(true);
       if (command === "quit") app.quit();
       if (command === "add-account") void addAccountInTerminal();

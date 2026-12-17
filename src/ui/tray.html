@@ -8,12 +8,15 @@
     <link rel="stylesheet" href="./tray.css" />
   </head>
   <body>
-    <main class="panel">
+    <main class="island">
       <header class="topbar">
         <div class="brand">
           <h1>Bandeja Limite</h1>
           <p id="subtitle">Sincronizando limites…</p>
         </div>
+        <span class="status"><span class="status-dot" aria-hidden="true"></span><span id="status-text">Iniciando…</span></span>
+        <button class="text-button" data-action="api">Ver API</button>
+        <button class="text-button text-button--danger" data-action="quit">Sair</button>
         <button class="icon-button" data-action="refresh" aria-label="Atualizar agora" title="Atualizar agora">
           <svg class="icon refresh-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3" /></svg>
         </button>
@@ -25,15 +28,10 @@
       <div id="alerts" class="alerts" aria-live="polite"></div>
 
       <section id="providers" class="providers">
-        <div class="skeleton"><span></span><span></span><span></span></div>
-        <div class="skeleton"><span></span><span></span><span></span></div>
+        <div class="skeleton"></div>
+        <div class="skeleton"></div>
+        <div class="skeleton"></div>
       </section>
-
-      <footer class="footer">
-        <span class="status"><span class="status-dot" aria-hidden="true"></span><span id="status-text">Iniciando…</span></span>
-        <button class="text-button" data-action="api">Ver API</button>
-        <button class="text-button text-button--danger" data-action="quit">Sair</button>
-      </footer>
     </main>
     <script type="module" src="./tray-renderer.mjs"></script>
   </body>
