@@ -5,7 +5,6 @@ import { UsageService } from "./service.mjs";
 import { startServer } from "./server.mjs";
 import { captureLiveAccount, dismissTakeover, listAccounts, removeAccount, renameAccount, switchAccount } from "./core/accounts.mjs";
 import { openInTerminal, quoteArg } from "./core/terminal.mjs";
-import { tightestWindow } from "./ui/limits.mjs";
 
 const { app, BrowserWindow, ipcMain, screen, shell } = electron;
 
@@ -257,19 +256,20 @@ function startPanelIndicator() {
 
 function sendPanelState() {
   if (!panelIndicator?.stdin?.writable) return;
+  // A barra mostra a janela principal (5 horas / Principal), o primeiro bloco de cada cartão.
   const providers = snapshot?.providers || [];
   const provider = (id) => providers.find((item) => item.provider === id);
   const codex = provider("codex");
   const claude = provider("claude");
   panelIndicator.stdin.write(`${JSON.stringify({
-    codex: formatPercent(tightestWindow(codex?.quota)?.remainingPercent),
-    claude: formatPercent(tightestWindow(claude?.quota)?.remainingPercent),
+    codex: formatPercent(codex?.quota?.remainingPercent),
+    claude: formatPercent(claude?.quota?.remainingPercent),
     stale: Boolean(snapshot?.stale || codex?.stale || claude?.stale),
     accounts: (claude?.accounts || []).map((account) => ({
       id: account.id,
       label: account.label,
       active: Boolean(account.active),
-      percent: formatPercent(tightestWindow(account.quota)?.remainingPercent),
+      percent: formatPercent(account.quota?.remainingPercent),
     })),
   })}\n`);
 }
