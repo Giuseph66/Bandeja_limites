@@ -19,16 +19,16 @@
 :root {
   color-scheme: dark;
 
-  /* Cor da barra superior do tema Kali-Dark: a gota é continuação dela. */
-  --ink: #23252e;
-  --raised: #323542;
-  --tank: #181a21;
-  --line: #363947;
-  --line-strong: #4a4e5e;
+  /* Preto quase puro: fundo escuro de verdade, sem tom azulado. */
+  --ink: #08090b;
+  --raised: #1a1d23;
+  --tank: #15181e;
+  --line: #242830;
+  --line-strong: #353b46;
 
   --text: #f4f6f8;
   --text-soft: #c2c8d0;
-  --text-muted: #9aa2ae;
+  --text-muted: #8c95a1;
 
   /* Líquidos escuros o bastante para número branco por cima. */
   --claude: #c2633a;
